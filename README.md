@@ -110,7 +110,7 @@ If the CI login fails with `Not authorized to perform sts:AssumeRoleWithWebIdent
 | [Configuration](docs/configuration.md) | The platform file and the app files: workloads, instances, routes, EC2 image templates and environments |
 | [CI/CD](docs/ci-cd.md) | Workflows, one-time setup, the security model of the pipeline and the path to a least-privilege apply role |
 | [Operations](docs/operations.md) | Makefile commands, verifying a deployment, cost estimate and cleanup |
-| [Planned architecture changes](docs/roadmap.md) | What is done, what is next and the deliberate shortcuts of the demo |
+| [Planned architecture changes](docs/roadmap.md) | What is done, what is next, and where the demo differs from the production pattern |
 
 ## Limitations at a glance
 

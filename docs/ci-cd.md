@@ -24,7 +24,7 @@ All layers run as steps of a single job, so one `production` approval covers the
 > **Immutable OIDC subject:** newer GitHub repositories send an OIDC subject that includes numeric IDs (`repo:<owner>@<owner-id>/<repo>@<repo-id>`), and then the CI roles reject the login with `Not authorized to perform sts:AssumeRoleWithWebIdentity`. Check with `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` and, if it shows a `sub_claim_prefix`, pass it to bootstrap:
 > `terraform apply -var="github_repo=..." -var="github_oidc_subject_prefix=<sub_claim_prefix>"` (or `make bootstrap GITHUB_REPO=... OIDC_SUB_PREFIX=...`).
 
-1. Run `bootstrap/` locally (see [Quick Start](../README.md#quick-start)) and note the three outputs.
+1. Run `bootstrap/` locally (see [Quick Start](../README.md#quick-start)) and note the outputs `state_bucket_name`, `plan_role_arn` and `apply_role_arn` (`state_logs_bucket_name` is the bucket of the access logs).
 2. In **Settings → Secrets and variables → Actions**, add:
 
    **Variables** (not sensitive):
@@ -75,7 +75,7 @@ What it can do once assumed is **everything** (`AdministratorAccess`). For real 
 4. **Prevent privilege escalation:** allow `iam:PassRole` only for the EKS roles and only `iam:PassedToService` EKS/EC2, and require a permissions boundary (`iam:PermissionsBoundary`) on every role that Terraform creates.
 5. **One role per layer:** `network`, `compute`, `workloads` and `edge` need very different permissions (only `compute` needs IAM, only `edge` needs Route 53), and each can be limited to its own state key.
 6. **Keep the trust policy** as it is, and keep a separate approval for `destroy`.
-7. **Encrypt the state bucket with a customer managed KMS key** instead of SSE-S3. It gives you a key policy and an audit trail of every use of the key. It costs about US$1 per month, and every role that reads or writes the state (the plan role, the apply role, people) then also needs access to the key. The security scanner (tfsec) warns about this; the warning is ignored on purpose in `bootstrap/main.tf` and this is the reason.
+7. **Encrypt the state bucket with a customer managed KMS key** instead of SSE-S3. It gives you a key policy and an audit trail of every use of the key. It costs about US$1 per month, and every role that reads or writes the state (the plan role, the apply role, people) then also needs access to the key. The security scanner (tfsec) warns that the bucket has no customer managed key; `bootstrap/main.tf` ignores that warning because of the cost and the extra access described here.
 
 None of this is implemented here; it is the plan for turning the demo into something you would run for real.
 
