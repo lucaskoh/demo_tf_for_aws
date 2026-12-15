@@ -14,6 +14,7 @@ demo_tf_for_aws/
 ├── .gitignore
 ├── Makefile                  # make help lists all targets
 ├── .github/
+│   ├── CODEOWNERS                  # who is asked to review a change
 │   ├── workflows/
 │   │   ├── terraform-plan.yml      # on PR: checks + plan comment
 │   │   ├── terraform-apply.yml     # manual: apply all layers in order
@@ -33,7 +34,7 @@ demo_tf_for_aws/
 │   ├── s3-assets/
 │   ├── ec2-instance/         # one EC2 instance created from an image template
 │   ├── eks/
-│   ├── k8s-app/
+│   ├── k8s-app/              # has tests
 │   ├── alb/
 │   ├── nlb/
 │   ├── dns/
@@ -41,7 +42,7 @@ demo_tf_for_aws/
 │   ├── ssm-publisher/        # publishes values as SSM parameters (end of a layer)
 │   └── ssm-reader/           # reads what a layer before it published (start of a layer)
 ├── layers/                   # Terraform code of the four layers, shared by every environment
-│   ├── network/              # VPCs, peering, security groups
+│   ├── network/              # VPCs, peering, security groups, the resolved app files (backends.tf)
 │   ├── compute/              # S3 assets, EC2, EKS
 │   ├── workloads/            # Kubernetes Deployment + Service
 │   └── edge/                 # ALB, NLB, Route 53
@@ -55,6 +56,7 @@ demo_tf_for_aws/
 │   └── tests/                # valid and invalid examples of the schemas
 ├── scripts/
 │   ├── tf.sh                 # runs terraform for one environment and layer (backend + environment)
+│   ├── common-value.sh       # reads a key under common: of values.yaml with awk (used by tf.sh)
 │   ├── validate-values.py    # checks values.yaml and the EC2 templates against the schemas
 │   ├── test-schemas.sh       # runs the schema fixtures
 │   ├── prepare-platform.sh   # prepares the code of a released version (or of the checkout) for an environment (called by tf.sh)
@@ -64,13 +66,17 @@ demo_tf_for_aws/
 │   ├── requirements.txt      # Python packages of the two scripts above
 │   └── check-docs.py         # checks the links of README.md and docs/*.md
 └── envs/
-    └── demo/                 # an environment is a folder with a values.yaml and its app files, no Terraform code
-        ├── values.yaml       # platform settings: common, network, compute
-        └── apps/             # what the teams declare: workloads, instances, backends (any number of files)
-            └── demo.yaml
+    ├── demo/                 # an environment is a folder with a values.yaml and its app files, no Terraform code
+    │   ├── values.yaml       # platform settings: common, network, compute
+    │   └── apps/             # what the teams declare: workloads, instances, backends (any number of files)
+    │       └── demo.yaml
+    └── staging/              # same layout, other CIDRs and app files
+        ├── values.yaml
+        └── apps/
+            └── staging.yaml
 ```
 
-Each folder under `layers/` is a complete root module with its own `backend.tf`, `versions.tf`, `variables.tf`, `values.tf` (reads the platform file `envs/<environment>/values.yaml`; only the network layer also reads the app files) and `main.tf`. `network`, `compute` and `edge` also have `providers.tf`, `locals.tf` and `outputs.tf`; `workloads` is smaller (its `providers.tf` configures the Kubernetes provider, and it has no outputs). `compute` and `edge` also declare the values that come from GitHub variables and secrets, and ship a `terraform.tfvars.example`. The layers are shared by all environments: the environment is chosen with the `environment` variable, which `scripts/tf.sh` sets (see [Environments](configuration.md#environments)).
+Each folder under `layers/` is a complete root module with its own `backend.tf`, `versions.tf`, `variables.tf`, `values.tf` (reads the platform file `envs/<environment>/values.yaml`; only the network layer also reads the app files) and `main.tf`. `network`, `compute` and `edge` also have `providers.tf`, `locals.tf` and `outputs.tf`; `network` and `compute` have `ssm.tf` (what they publish), and `network` has `backends.tf` (the call of `modules/env-resolver`); `workloads` is smaller (its `providers.tf` configures the Kubernetes provider, and it has no outputs). `compute` and `edge` also declare the values that come from GitHub variables and secrets, and ship a `terraform.tfvars.example`. The layers are shared by all environments: the environment is chosen with the `environment` variable, which `scripts/tf.sh` sets (see [Environments](configuration.md#environments)).
 
 ## Remote State
 

@@ -22,18 +22,22 @@ The layers use a partial S3 backend. `scripts/tf.sh` passes the bucket, region a
 
 **Platform file (`values.yaml`)**
 
-| Key | Default | Description |
+| Key | Required | Description |
 |---|---|---|
-| `common.name` | `demo` | Name prefix for resources (1-20 chars: lowercase letters, digits, hyphens) |
-| `common.region` | `ap-northeast-1` | AWS region |
-| `common.state_bucket` | *(bucket name)* | State bucket (the Terraform backend of every layer) |
-| `common.tags` | Project, Environment, ManagedBy | Default tags on every resource; each layer adds a `Layer` tag |
-| `network.vpc_a_cidr` | `10.0.0.0/16` | CIDR of VPC-A |
-| `network.vpc_b_cidr` | `10.1.0.0/16` | CIDR of VPC-B (must not overlap VPC-A) |
-| `common.http_port` | `80` | Port of the NLB and ALB listeners, and of Nginx on the EC2 instances |
-| `compute.ec2_instance_type` | `t3.micro` | Default instance type of the instances (an instance can override it) |
-| `compute.eks` | Spot `t3.small`/`t3a.small`, 1 node (max 2) | Node group: `instance_types`, `capacity_type`, `desired_size`, `min_size`, `max_size`; optional `public_access_cidrs` (who may reach the Kubernetes API endpoint, default `0.0.0.0/0`, see [Limitations](architecture.md#limitations)) |
-| `compute.kubernetes_version` | `null` | EKS version. `null` = the EKS default for new clusters |
+| `common.name` | yes | Name prefix for resources (1-20 chars: lowercase letters, digits, hyphens). `demo`: `demo` |
+| `common.region` | yes | AWS region. `demo`: `ap-northeast-1` |
+| `common.state_bucket` | yes | State bucket (the Terraform backend of every layer) |
+| `common.tags` | yes | Tags on every resource (`default_tags`); each layer adds a `Layer` tag. `demo`: Project, Environment, ManagedBy |
+| `common.http_port` | yes | Port of the NLB and ALB listeners, and of Nginx on the EC2 instances. `demo`: `80` |
+| `common.platform_version`, `common.platform_source` | no | Pin the platform code to a release, or run it from a git URL. See [Platform versions](#platform-versions) and [Environment repository](#environment-repository) |
+| `common.allowed_images`, `common.image_proxies` | no | Where workload images may come from, and the proxy registry they are pulled through. See [Allowed images](#allowed-images) |
+| `network.vpc_a_cidr` | yes | CIDR of VPC-A. `demo`: `10.0.0.0/16` |
+| `network.vpc_b_cidr` | yes | CIDR of VPC-B (must not overlap VPC-A). `demo`: `10.1.0.0/16` |
+| `compute.ec2_instance_type` | yes | Default instance type of the instances (an instance can override it). `demo`: `t3.micro` |
+| `compute.eks` | yes | Node group: `instance_types`, `capacity_type` (`SPOT` or `ON_DEMAND`), `desired_size`, `min_size`, `max_size`, all required. `demo`: Spot `t3.small`/`t3a.small`, 1 node (max 2). Optional `public_access_cidrs`: who may reach the Kubernetes API endpoint, default `0.0.0.0/0` (see [Limitations](architecture.md#limitations)) |
+| `compute.kubernetes_version` | yes | EKS version, quoted (for example `"1.33"`). `null` = the EKS default for new clusters |
+
+A key marked *yes* has no default: the schema rejects a `values.yaml` that leaves it out. The values in the descriptions are the ones in `envs/demo/values.yaml`.
 
 ## App files
 
@@ -116,7 +120,7 @@ If two entries get the same NodePort or priority (by chance, or because you set 
 
 **Limit on backends that point to workloads:** every such backend gets its own target group on the Auto Scaling group of the EKS node group, and an Auto Scaling group can be attached to 10 target groups by default (AWS Service Quotas). So at most 10 backends can point to workloads, and two backends that point to the same workload count twice. `plan` fails with a clear message when there are more, instead of the apply failing in AWS. If you have raised the quota, raise `max_asg_target_groups` in `layers/network/backends.tf`.
 
-**Where the rules live.** The network layer calls `modules/env-resolver`, which reads and merges the app files, fills in the defaults, derives the numbers and checks everything. It has no resources and never fails by itself: the rules are in `modules/env-resolver/checks.tf` (each one a condition with its message, side by side), the failing ones are listed in the `problems` output, and one precondition in `layers/network/main.tf` turns them into a single error that lists all the problems at once. The module is tested with `terraform test` (`make test-modules`, also part of `make validate` and the CI `validate` job): `tests/resolve.tftest.hcl` pins the defaults and the derived numbers (a change that would move the NodePort or priority of a running service fails there), `tests/merge.tftest.hcl` reads real folders, and `tests/checks.tftest.hcl` has one case per rule. To add a rule, add an entry to `local.rules` in `checks.tf` and a case to `checks.tftest.hcl`. The JSON Schemas and the Python validator stay: they give file and line feedback and editor support, while the rules check meaning.
+**Where the rules live.** The network layer calls `modules/env-resolver`, which reads and merges the app files, fills in the defaults, derives the numbers and checks everything. It has no resources and never fails by itself: the rules are in `modules/env-resolver/checks.tf` (each one a condition with its message, side by side), the failing ones are listed in the `problems` output, and one precondition in `layers/network/main.tf` turns them into a single error that lists all the problems at once. The module is tested with `terraform test` (`make test-modules`, also part of `make validate` and the CI `validate` job): `tests/resolve.tftest.hcl` pins the defaults and the derived numbers (a change that would move the NodePort or priority of a running service fails there), `tests/merge.tftest.hcl` reads real folders, `tests/checks.tftest.hcl` has one case per rule and `tests/images.tftest.hcl` covers the image allowlist and the proxy rewrite. `modules/k8s-app/tests/node_port.tftest.hcl` checks that a Service is a NodePort only when a `node_port` is set. To add a rule, add an entry to `local.rules` in `checks.tf` and a case to `checks.tftest.hcl`. The JSON Schemas and the Python validator stay: they give file and line feedback and editor support, while the rules check meaning.
 
 ## Allowed images
 
@@ -183,12 +187,14 @@ To add a template, the platform team adds an entry to `templates.yaml` and the u
 
 ## Environments
 
-The Terraform code of the layers lives once, in `layers/`. An environment is a folder under `envs/` that contains a `values.yaml` and its app files, and no Terraform code:
+The Terraform code of the layers lives once, in `layers/`. An environment is a folder under `envs/` that contains a `values.yaml` and its app files, and no Terraform code. The repository has two: `demo` (`10.0.0.0/16` and `10.1.0.0/16`) and `staging` (`10.2.0.0/16` and `10.3.0.0/16`). `staging` declares what `demo` does not: a custom image with its own health check, a workload that no backend routes to (ClusterIP only) and a second EC2 instance.
+
+A new environment is a copy of an existing one:
 
 ```bash
-cp -r envs/demo envs/staging        # then edit envs/staging/values.yaml and the files in envs/staging/apps/
-make plan ENV=staging LAYER=network
-make apply-all ENV=staging
+cp -r envs/demo envs/<new-environment>        # then edit envs/<new-environment>/values.yaml and the files in envs/<new-environment>/apps/
+make plan ENV=<new-environment> LAYER=network
+make apply-all ENV=<new-environment>
 ```
 
 Change at least `common.name`, the VPC CIDRs and the `Environment` tag; the state bucket can stay the same, because the state key contains the environment name. `scripts/tf.sh <environment> <layer> <terraform args>` is the single entry point (the Makefile and the workflows use it): it sets `TF_VAR_environment`, passes the backend settings on `init`, and keeps one `.terraform` directory per environment and layer in `.terraform-data/`, so switching environments never reuses the wrong backend.
@@ -241,5 +247,5 @@ cp <platform checkout>/scripts/platform.sh platform && chmod +x platform     # o
 - `tf.sh` copies `layers/`, `modules/`, `templates/` and `assets/` of that checkout and `envs/<environment>` of the environment repository into `.terraform-data/<environment>/external/<commit>/` and runs Terraform there (copies, because the layers read `../../envs/<environment>`). The state is the same as before: the state key contains the environment name and the bucket comes from `common.state_bucket`. The data directories and the plugin cache are in `.terraform-data/` of the environment repository (`PLATFORM_DATA_DIR`), so they survive a version change.
 - Needs `bash` and `git` (and Python with `scripts/requirements.txt` for `validate`). The environment repository needs a platform version that has this feature (`v1.1.0` or later): an older one does not know `platform_source`. Values that come from outside (`TF_VAR_eks_admin_principal_arns`, `TF_VAR_domain_name`, ...) are environment variables, as in CI; there is no `terraform.tfvars` to copy.
 - **Trust:** the platform code runs with your AWS credentials, so only use a source you trust and protect its version tags. A private platform repository needs credentials for `git` (SSH key, or a token in the URL in CI).
-- **Not done yet (next step):** the CI for an environment repository. It needs reusable workflows in the platform repository (`uses: <owner>/<platform>/.github/workflows/...@v1.x`), a second GitHub repository with its secrets and `production` environment, and AWS roles that trust that repository (`bootstrap/` trusts only this repository today). Until then an environment repository is run from a workstation.
+- **Missing:** CI for an environment repository. It needs reusable workflows in the platform repository (`uses: <owner>/<platform>/.github/workflows/...@v1.x`), a second GitHub repository with its secrets and `production` environment, and AWS roles that trust that repository (`bootstrap/` trusts only this repository today). Until then an environment repository is run from a workstation.
 - Tested by `make test-scripts` (`scripts/test-external-envs.sh`: throwaway repositories and a fake `terraform`).
